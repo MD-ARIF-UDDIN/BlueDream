@@ -10,53 +10,322 @@ interface BarcodeLabelModalProps {
   onClose: () => void;
 }
 
-// Calibrated printer configuration for 35mm x 45mm vertical thermal stickers
-const BASE_CONFIG = {
-  printWidth: '35mm',
-  printHeight: '45mm',
-  cardWidth: '175px',
-  cardHeight: '225px',
-  storeFontSize: 11,
-  subFontSize: 6.8,
-  prodFontSize: 9.5,
-  skuFontSize: 8.5,
-  specFontSize: 8.5,
-  priceFontSize: 13,
-  offerFontSize: 14,
-  barcodeWidth: 1.1,
-  barcodeFontSize: 9
+export type LabelPresetId = '38x25' | '35x45';
+
+interface LabelConfig {
+  id: LabelPresetId;
+  label: string;
+  widthMm: number;
+  heightMm: number;
+  printWidth: string;
+  printHeight: string;
+  cardWidth: string;
+  cardHeight: string;
+  contentMaxWidth: string;
+  storeFontSize: number;
+  subFontSize: number;
+  prodFontSize: number;
+  skuFontSize: number;
+  specFontSize: number;
+  priceFontSize: number;
+  offerFontSize: number;
+  barcodeWidth: number;
+  barcodeFontSize: number;
+}
+
+const LABEL_PRESETS: Record<LabelPresetId, LabelConfig> = {
+  '38x25': {
+    id: '38x25',
+    label: '38mm × 25mm (Standard Roll)',
+    widthMm: 38,
+    heightMm: 25,
+    printWidth: '38mm',
+    printHeight: '25mm',
+    cardWidth: '228px',
+    cardHeight: '150px',
+    contentMaxWidth: '35mm',
+    storeFontSize: 9.5,
+    subFontSize: 6,
+    prodFontSize: 8,
+    skuFontSize: 7,
+    specFontSize: 7.5,
+    priceFontSize: 10.5,
+    offerFontSize: 11.5,
+    barcodeWidth: 1.1,
+    barcodeFontSize: 8
+  },
+  '35x45': {
+    id: '35x45',
+    label: '35mm × 45mm (Vertical)',
+    widthMm: 35,
+    heightMm: 45,
+    printWidth: '35mm',
+    printHeight: '45mm',
+    cardWidth: '175px',
+    cardHeight: '225px',
+    contentMaxWidth: '32mm',
+    storeFontSize: 11,
+    subFontSize: 6.8,
+    prodFontSize: 9.5,
+    skuFontSize: 8.5,
+    specFontSize: 8.5,
+    priceFontSize: 13,
+    offerFontSize: 14,
+    barcodeWidth: 1.1,
+    barcodeFontSize: 9
+  }
 };
 
 export interface BarcodeTuningSettings {
-  verticalOffset: number; // in mm, e.g. -2
-  horizontalOffset: number; // in mm, e.g. 0 (positive = right, negative = left)
-  elementGap: number; // in mm, e.g. 0.8
-  barcodeHeight: number; // in px, e.g. 24
-  bottomSafeMargin: number; // in mm, e.g. 4
+  preset: LabelPresetId;
+  verticalOffset: number; // in mm
+  horizontalOffset: number; // in mm (positive = right, negative = left)
+  elementGap: number; // in mm
+  barcodeHeight: number; // in px
+  bottomSafeMargin: number; // in mm
   fontScale: number; // e.g. 100 (%)
   layoutMode: 'center' | 'top' | 'space-between';
 }
 
-const DEFAULT_SETTINGS: BarcodeTuningSettings = {
-  verticalOffset: -2, // Lift slightly by default so price is never near the bottom cut-off
-  horizontalOffset: 0,// 0mm default horizontal center
-  elementGap: 0.8,    // Tightly grouped text lines with no awkward gaps
-  barcodeHeight: 24,  // Clean, scannable, compact barcode
-  bottomSafeMargin: 4,// 4mm safe margin from the bottom tear edge
-  fontScale: 100,
-  layoutMode: 'center'
+const PRESET_DEFAULTS: Record<LabelPresetId, BarcodeTuningSettings> = {
+  '38x25': {
+    preset: '38x25',
+    verticalOffset: 0,
+    horizontalOffset: 0,
+    elementGap: 0.4,
+    barcodeHeight: 18,
+    bottomSafeMargin: 1,
+    fontScale: 100,
+    layoutMode: 'center'
+  },
+  '35x45': {
+    preset: '35x45',
+    verticalOffset: -2,
+    horizontalOffset: 0,
+    elementGap: 0.8,
+    barcodeHeight: 24,
+    bottomSafeMargin: 4,
+    fontScale: 100,
+    layoutMode: 'center'
+  }
 };
+
+const STORAGE_KEY = 'pos_barcode_tuning_settings_v2';
+const DEFAULT_SETTINGS: BarcodeTuningSettings = PRESET_DEFAULTS['38x25'];
 
 const getSavedSettings = (): BarcodeTuningSettings => {
   try {
-    const raw = localStorage.getItem('pos_barcode_tuning_settings');
+    const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {
-      return { ...DEFAULT_SETTINGS, ...JSON.parse(raw) };
+      const parsed = JSON.parse(raw);
+      const preset: LabelPresetId = parsed.preset === '35x45' ? '35x45' : '38x25';
+      return { ...PRESET_DEFAULTS[preset], ...parsed, preset };
     }
   } catch (e) {
     console.error('Failed to parse saved settings', e);
   }
   return DEFAULT_SETTINGS;
+};
+
+const generateBarcodeSvgHtml = (barcode: string, config: LabelConfig, barcodeHeight: number): string => {
+  const cleanBc = (barcode || '').trim().replace(/[^0-9a-zA-Z]/g, '');
+  if (!cleanBc) return '';
+  try {
+    const itemSvg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    JsBarcode(itemSvg, cleanBc, {
+      format: 'CODE128',
+      width: config.barcodeWidth,
+      height: barcodeHeight,
+      displayValue: true,
+      fontSize: config.barcodeFontSize,
+      font: 'sans-serif',
+      fontOptions: 'bold',
+      margin: 0,
+      textMargin: 1
+    });
+    return itemSvg.outerHTML;
+  } catch (e) {
+    console.error('Failed to generate barcode SVG', e);
+    return '';
+  }
+};
+
+const buildPrintDocumentHtml = (
+  stickerItemsHtml: string,
+  config: LabelConfig
+): string => {
+  const labelHeightCss = `${(config.heightMm - 0.5).toFixed(1)}mm`;
+  const padY = config.heightMm <= 28 ? '0.8mm' : '1.5mm';
+  const padX = '1.5mm';
+
+  return `
+    <!DOCTYPE html>
+    <html>
+      <head>
+        <title> </title>
+        <style>
+          @page {
+            size: ${config.widthMm}mm ${config.heightMm}mm;
+            margin: 0mm !important;
+          }
+          * {
+            box-sizing: border-box !important;
+            -webkit-print-color-adjust: exact !important;
+            print-color-adjust: exact !important;
+          }
+          html, body {
+            margin: 0 !important;
+            padding: 0 !important;
+            width: ${config.widthMm}mm !important;
+            min-height: ${config.heightMm}mm !important;
+            height: auto !important;
+            background: #ffffff !important;
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Outfit', 'Plus Jakarta Sans', sans-serif;
+            text-align: center !important;
+            overflow: visible !important;
+          }
+          .print-wrapper {
+            width: ${config.widthMm}mm !important;
+            margin: 0 !important;
+            padding: 0 !important;
+            overflow: visible !important;
+          }
+          .print-label {
+            display: block !important;
+            width: ${config.widthMm}mm !important;
+            height: ${labelHeightCss} !important;
+            max-width: ${config.widthMm}mm !important;
+            max-height: ${labelHeightCss} !important;
+            margin: 0 auto !important;
+            padding: ${padY} ${padX} !important;
+            box-sizing: border-box !important;
+            page-break-after: always !important;
+            break-after: page !important;
+            page-break-inside: avoid !important;
+            break-inside: avoid !important;
+            overflow: hidden !important;
+            background: #ffffff !important;
+          }
+          .print-label:last-child {
+            page-break-after: auto !important;
+            break-after: auto !important;
+          }
+          .print-container {
+            width: 100% !important;
+            height: 100% !important;
+            display: flex !important;
+            flex-direction: column !important;
+            align-items: center !important;
+            box-sizing: border-box !important;
+          }
+          .print-header {
+            width: 100% !important;
+            display: flex !important;
+            flex-direction: column !important;
+            align-items: center !important;
+            justify-content: center !important;
+          }
+          .store-title {
+            font-family: 'Outfit', -apple-system, BlinkMacSystemFont, sans-serif !important;
+            font-weight: 900 !important;
+            letter-spacing: 0.4px !important;
+            color: #000000 !important;
+            text-transform: uppercase !important;
+            line-height: 1.05 !important;
+            margin: 0 !important;
+            text-align: center !important;
+            width: 100% !important;
+            max-width: ${config.contentMaxWidth} !important;
+            word-break: break-word !important;
+          }
+          .store-sub {
+            font-weight: 700 !important;
+            letter-spacing: 0.2px !important;
+            color: #222222 !important;
+            text-transform: uppercase !important;
+            line-height: 1 !important;
+            text-align: center !important;
+            width: 100% !important;
+          }
+          .product-info {
+            width: 100% !important;
+            display: flex !important;
+            flex-direction: column !important;
+            align-items: center !important;
+            justify-content: center !important;
+          }
+          .product-title {
+            font-weight: 800 !important;
+            color: #000000 !important;
+            line-height: 1.08 !important;
+            text-align: center !important;
+            word-break: break-word !important;
+            overflow: hidden !important;
+            display: -webkit-box !important;
+            -webkit-line-clamp: 2 !important;
+            -webkit-box-orient: vertical !important;
+            max-width: ${config.contentMaxWidth} !important;
+          }
+          .product-sku {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Outfit', 'Plus Jakarta Sans', sans-serif !important;
+            font-weight: 800 !important;
+            color: #111111 !important;
+            letter-spacing: 0.3px !important;
+            line-height: 1.05 !important;
+            text-align: center !important;
+            max-width: ${config.contentMaxWidth} !important;
+          }
+          .barcode-box {
+            width: 100% !important;
+            max-width: ${config.contentMaxWidth} !important;
+            display: flex !important;
+            justify-content: center !important;
+            align-items: center !important;
+            text-align: center !important;
+            overflow: hidden !important;
+          }
+          svg {
+            width: 94% !important;
+            max-width: ${config.contentMaxWidth} !important;
+            height: auto !important;
+            display: block !important;
+            margin: 0 auto !important;
+            text-align: center !important;
+          }
+          svg text {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Outfit', sans-serif !important;
+            font-weight: 800 !important;
+            fill: #000000 !important;
+            letter-spacing: 0.4px !important;
+          }
+          .price-box {
+            width: 100% !important;
+            max-width: ${config.contentMaxWidth} !important;
+            border-top: 1px dashed #000000 !important;
+            padding-top: 0.4mm !important;
+            display: flex !important;
+            flex-direction: column !important;
+            align-items: center !important;
+            justify-content: center !important;
+            text-align: center !important;
+          }
+          .price-mrp {
+            font-weight: 900 !important;
+            color: #000000 !important;
+            letter-spacing: 0.3px !important;
+            line-height: 1.05 !important;
+            text-align: center !important;
+            width: 100% !important;
+          }
+        </style>
+      </head>
+      <body>
+        <div class="print-wrapper">
+          ${stickerItemsHtml}
+        </div>
+      </body>
+    </html>
+  `;
 };
 
 export const BarcodeLabelModal: React.FC<BarcodeLabelModalProps> = ({ variant, productName, onClose }) => {
@@ -76,20 +345,28 @@ export const BarcodeLabelModal: React.FC<BarcodeLabelModalProps> = ({ variant, p
   // Interactive tuning controls state
   const [settings, setSettings] = useState<BarcodeTuningSettings>(getSavedSettings);
   const [showTuningPanel, setShowTuningPanel] = useState<boolean>(true);
+  const activeConfig = LABEL_PRESETS[settings.preset || '38x25'];
 
   const barcodeRefs = useRef<(SVGSVGElement | null)[]>([]);
 
   const updateSettings = (partial: Partial<BarcodeTuningSettings>) => {
     setSettings(prev => {
       const next = { ...prev, ...partial };
-      localStorage.setItem('pos_barcode_tuning_settings', JSON.stringify(next));
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
       return next;
     });
   };
 
+  const switchPreset = (presetId: LabelPresetId) => {
+    const next = PRESET_DEFAULTS[presetId];
+    setSettings(next);
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+  };
+
   const resetSettings = () => {
-    setSettings(DEFAULT_SETTINGS);
-    localStorage.setItem('pos_barcode_tuning_settings', JSON.stringify(DEFAULT_SETTINGS));
+    const next = PRESET_DEFAULTS[settings.preset || '38x25'];
+    setSettings(next);
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
   };
 
   // Generate Barcode SVG
@@ -100,21 +377,21 @@ export const BarcodeLabelModal: React.FC<BarcodeLabelModalProps> = ({ variant, p
         try {
           JsBarcode(svgEl, cleanBc, {
             format: 'CODE128',
-            width: BASE_CONFIG.barcodeWidth,
+            width: activeConfig.barcodeWidth,
             height: settings.barcodeHeight,
             displayValue: true,
-            fontSize: BASE_CONFIG.barcodeFontSize,
+            fontSize: activeConfig.barcodeFontSize,
             font: 'sans-serif',
             fontOptions: 'bold',
             margin: 0,
-            textMargin: 2
+            textMargin: 1
           });
         } catch (e) {
           console.error('Failed to generate barcode SVG', e);
         }
       }
     });
-  }, [variant.barcode, copies, hasDiscount, settings.barcodeHeight]);
+  }, [variant.barcode, copies, hasDiscount, settings.barcodeHeight, settings.preset, activeConfig.barcodeWidth, activeConfig.barcodeFontSize]);
 
   const scale = settings.fontScale / 100;
 
@@ -139,26 +416,8 @@ export const BarcodeLabelModal: React.FC<BarcodeLabelModalProps> = ({ variant, p
     if (!doc) return;
 
     const cleanBc = (variant.barcode || '').trim().replace(/[^0-9a-zA-Z]/g, '');
-    let svgHtml = '';
-    if (cleanBc) {
-      try {
-        const itemSvg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-        JsBarcode(itemSvg, cleanBc, {
-          format: 'CODE128',
-          width: BASE_CONFIG.barcodeWidth,
-          height: settings.barcodeHeight,
-          displayValue: true,
-          fontSize: BASE_CONFIG.barcodeFontSize,
-          font: 'sans-serif',
-          fontOptions: 'bold',
-          margin: 0,
-          textMargin: 2
-        });
-        svgHtml = itemSvg.outerHTML;
-      } catch (e) {
-        console.error('Failed to generate barcode SVG', e);
-      }
-    }
+    const svgHtml = generateBarcodeSvgHtml(variant.barcode || '', activeConfig, settings.barcodeHeight);
+    const showSkuLine = Boolean(variant.sku && variant.sku.trim().toUpperCase() !== cleanBc.toUpperCase());
 
     const hOffset = settings.horizontalOffset || 0;
     const vOffset = settings.verticalOffset || 0;
@@ -169,14 +428,13 @@ export const BarcodeLabelModal: React.FC<BarcodeLabelModalProps> = ({ variant, p
 
           <!-- 1. Store Header -->
           <div class="print-header" style="gap: ${Math.max(0.2, settings.elementGap * 0.4)}mm;">
-            <div class="store-title" style="font-size: ${(BASE_CONFIG.storeFontSize * scale).toFixed(1)}px;">${storeName}</div>
-            <div class="store-sub" style="font-size: ${(BASE_CONFIG.subFontSize * scale).toFixed(1)}px;"></div>
+            <div class="store-title" style="font-size: ${(activeConfig.storeFontSize * scale).toFixed(1)}px;">${storeName}</div>
           </div>
 
           <!-- 2. Product Name & Specs -->
           <div class="product-info" style="gap: ${Math.max(0.2, settings.elementGap * 0.4)}mm;">
-            <div class="product-title" style="font-size: ${(BASE_CONFIG.prodFontSize * scale).toFixed(1)}px;">${productName}</div>
-            ${variant.sku ? `<div class="product-sku" style="font-size: ${(BASE_CONFIG.skuFontSize * scale).toFixed(1)}px;">${variant.sku}</div>` : ''}
+            <div class="product-title" style="font-size: ${(activeConfig.prodFontSize * scale).toFixed(1)}px;">${productName}</div>
+            ${showSkuLine ? `<div class="product-sku" style="font-size: ${(activeConfig.skuFontSize * scale).toFixed(1)}px;">${variant.sku}</div>` : ''}
           </div>
 
           <!-- 3. Barcode SVG -->
@@ -189,16 +447,16 @@ export const BarcodeLabelModal: React.FC<BarcodeLabelModalProps> = ({ variant, p
             <div class="price-box">
               ${hasDiscount ? `
                 <div style="width: 100%; display: flex; justify-content: center; align-items: center; gap: 4px; text-align: center;">
-                  <span style="font-size: ${(BASE_CONFIG.specFontSize * scale).toFixed(1)}px; font-weight: 700; color: #555555; text-decoration: line-through;">
+                  <span style="font-size: ${(activeConfig.specFontSize * scale).toFixed(1)}px; font-weight: 700; color: #555555; text-decoration: line-through;">
                     ৳${baseEffectivePrice.toFixed(0)}
                   </span>
-                  <span style="font-size: ${(BASE_CONFIG.offerFontSize * scale).toFixed(1)}px; font-weight: 900; color: #000000;">
+                  <span style="font-size: ${(activeConfig.offerFontSize * scale).toFixed(1)}px; font-weight: 900; color: #000000;">
                     ৳${discountPrice.toFixed(0)}
                   </span>
                 </div>
-                ${promoBadge ? `<div style="font-size: ${(BASE_CONFIG.subFontSize * scale).toFixed(1)}px; font-weight: 800; border: 1px solid #000; padding: 0 2px; border-radius: 2px; text-transform: uppercase; line-height: 1; margin-top: 0.2mm;">${promoBadge}</div>` : ''}
+                ${promoBadge ? `<div style="font-size: ${(activeConfig.subFontSize * scale).toFixed(1)}px; font-weight: 800; border: 1px solid #000; padding: 0 2px; border-radius: 2px; text-transform: uppercase; line-height: 1; margin-top: 0.2mm;">${promoBadge}</div>` : ''}
               ` : `
-                <div class="price-mrp" style="font-size: ${(BASE_CONFIG.priceFontSize * scale).toFixed(1)}px;">
+                <div class="price-mrp" style="font-size: ${(activeConfig.priceFontSize * scale).toFixed(1)}px;">
                   MRP: ৳${variant.selling_price.toFixed(2)}
                 </div>
               `}
@@ -209,181 +467,7 @@ export const BarcodeLabelModal: React.FC<BarcodeLabelModalProps> = ({ variant, p
     `).join('');
 
     doc.open();
-    doc.write(`
-      <!DOCTYPE html>
-      <html>
-        <head>
-          <title> </title>
-          <style>
-            @page {
-              size: 35mm 45mm;
-              margin: 0mm !important;
-            }
-            * {
-              box-sizing: border-box !important;
-              -webkit-print-color-adjust: exact !important;
-              print-color-adjust: exact !important;
-            }
-            html, body {
-              margin: 0 !important;
-              padding: 0 !important;
-              width: 35mm !important;
-              min-height: 45mm !important;
-              height: auto !important;
-              background: #ffffff !important;
-              font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Outfit', 'Plus Jakarta Sans', sans-serif;
-              text-align: center !important;
-              overflow: visible !important;
-            }
-            .print-wrapper {
-              width: 35mm !important;
-              margin: 0 !important;
-              padding: 0 !important;
-              overflow: visible !important;
-            }
-            .print-label {
-              display: block !important;
-              width: 35mm !important;
-              height: 44.5mm !important;
-              max-width: 35mm !important;
-              max-height: 44.5mm !important;
-              margin: 0 auto !important;
-              padding: 1.5mm 1.5mm !important;
-              box-sizing: border-box !important;
-              page-break-after: always !important;
-              break-after: page !important;
-              page-break-inside: avoid !important;
-              break-inside: avoid !important;
-              overflow: hidden !important;
-              background: #ffffff !important;
-            }
-            .print-label:last-child {
-              page-break-after: auto !important;
-              break-after: auto !important;
-            }
-            .print-container {
-              width: 100% !important;
-              height: 100% !important;
-              display: flex !important;
-              flex-direction: column !important;
-              align-items: center !important;
-              box-sizing: border-box !important;
-            }
-            .print-header {
-              width: 100% !important;
-              display: flex !important;
-              flex-direction: column !important;
-              align-items: center !important;
-              justify-content: center !important;
-            }
-            .store-title {
-              font-family: 'Outfit', -apple-system, BlinkMacSystemFont, sans-serif !important;
-              font-weight: 900 !important;
-              letter-spacing: 0.4px !important;
-              color: #000000 !important;
-              text-transform: uppercase !important;
-              line-height: 1.1 !important;
-              margin: 0 !important;
-              text-align: center !important;
-              width: 100% !important;
-              max-width: 32mm !important;
-              word-break: break-word !important;
-            }
-            .store-sub {
-              font-weight: 700 !important;
-              letter-spacing: 0.2px !important;
-              color: #222222 !important;
-              text-transform: uppercase !important;
-              line-height: 1 !important;
-              text-align: center !important;
-              width: 100% !important;
-            }
-            .product-info {
-              width: 100% !important;
-              display: flex !important;
-              flex-direction: column !important;
-              align-items: center !important;
-              justify-content: center !important;
-            }
-            .product-title {
-              font-weight: 800 !important;
-              color: #000000 !important;
-              line-height: 1.15 !important;
-              text-align: center !important;
-              word-break: break-word !important;
-              overflow: hidden !important;
-              display: -webkit-box !important;
-              -webkit-line-clamp: 2 !important;
-              -webkit-box-orient: vertical !important;
-              max-width: 32mm !important;
-            }
-            .product-sku {
-              font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Outfit', 'Plus Jakarta Sans', sans-serif !important;
-              font-weight: 800 !important;
-              color: #111111 !important;
-              letter-spacing: 0.3px !important;
-              line-height: 1.1 !important;
-              text-align: center !important;
-              max-width: 32mm !important;
-            }
-            .product-spec {
-              color: #000000 !important;
-              font-weight: 800 !important;
-              line-height: 1.1 !important;
-              text-align: center !important;
-              max-width: 32mm !important;
-            }
-            .barcode-box {
-              width: 100% !important;
-              max-width: 32mm !important;
-              display: flex !important;
-              justify-content: center !important;
-              align-items: center !important;
-              text-align: center !important;
-              overflow: hidden !important;
-            }
-            svg {
-              width: 92% !important;
-              max-width: 31mm !important;
-              height: auto !important;
-              display: block !important;
-              margin: 0 auto !important;
-              text-align: center !important;
-            }
-            svg text {
-              font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Outfit', sans-serif !important;
-              font-weight: 800 !important;
-              fill: #000000 !important;
-              letter-spacing: 0.4px !important;
-            }
-            .price-box {
-              width: 100% !important;
-              max-width: 32mm !important;
-              border-top: 1px dashed #000000 !important;
-              padding-top: 0.6mm !important;
-              display: flex !important;
-              flex-direction: column !important;
-              align-items: center !important;
-              justify-content: center !important;
-              text-align: center !important;
-            }
-            .price-mrp {
-              font-weight: 900 !important;
-              color: #000000 !important;
-              letter-spacing: 0.3px !important;
-              line-height: 1.1 !important;
-              text-align: center !important;
-              width: 100% !important;
-            }
-          </style>
-        </head>
-        <body>
-          <div class="print-wrapper">
-            ${stickerItemsHtml}
-          </div>
-        </body>
-      </html>
-    `);
+    doc.write(buildPrintDocumentHtml(stickerItemsHtml, activeConfig));
     doc.close();
 
     setTimeout(() => {
@@ -427,7 +511,7 @@ export const BarcodeLabelModal: React.FC<BarcodeLabelModalProps> = ({ variant, p
               Print Barcode Sticker
             </h3>
             <p style={{ margin: '2px 0 0 0', fontSize: '11.5px', color: 'var(--text-secondary)' }}>
-              {productName} • <strong>35mm × 45mm</strong>
+              {productName} • <strong>{activeConfig.printWidth} × {activeConfig.printHeight}</strong>
             </p>
           </div>
           <button
@@ -450,6 +534,19 @@ export const BarcodeLabelModal: React.FC<BarcodeLabelModalProps> = ({ variant, p
           marginBottom: '10px',
           border: '1px solid var(--border-color)'
         }}>
+          <div style={{ minWidth: '145px' }}>
+            <label style={{ fontSize: '10.5px', fontWeight: 700, color: '#475569', display: 'block', marginBottom: '2px' }}>Paper Size</label>
+            <select
+              value={settings.preset || '38x25'}
+              onChange={e => switchPreset(e.target.value as LabelPresetId)}
+              className="form-control"
+              style={{ height: '30px', fontSize: '11.5px', padding: '2px 6px', fontWeight: 700 }}
+            >
+              <option value="38x25">38 × 25 mm (Roll)</option>
+              <option value="35x45">35 × 45 mm (Vertical)</option>
+            </select>
+          </div>
+
           <div style={{ width: '65px' }}>
             <label style={{ fontSize: '10.5px', fontWeight: 700, color: '#475569', display: 'block', marginBottom: '2px' }}>Copies</label>
             <input
@@ -576,7 +673,11 @@ export const BarcodeLabelModal: React.FC<BarcodeLabelModalProps> = ({ variant, p
               <div style={{ display: 'flex', gap: '6px' }}>
                 <button
                   type="button"
-                  onClick={() => updateSettings({ verticalOffset: -3, horizontalOffset: 1, elementGap: 0.6, barcodeHeight: 22, bottomSafeMargin: 5, layoutMode: 'center' })}
+                  onClick={() => updateSettings(
+                    settings.preset === '35x45'
+                      ? { verticalOffset: -3, horizontalOffset: 1, elementGap: 0.6, barcodeHeight: 22, bottomSafeMargin: 5, layoutMode: 'center' }
+                      : { verticalOffset: 0, horizontalOffset: 0, elementGap: 0.3, barcodeHeight: 16, bottomSafeMargin: 1, layoutMode: 'center' }
+                  )}
                   style={{ padding: '2px 8px', fontSize: '10px', fontWeight: 700, borderRadius: '4px', border: '1px solid #93c5fd', backgroundColor: '#ffffff', color: '#1d4ed8', cursor: 'pointer' }}
                 >
                   ⚡ Safe Compact
@@ -661,9 +762,9 @@ export const BarcodeLabelModal: React.FC<BarcodeLabelModalProps> = ({ variant, p
                 </div>
                 <input
                   type="range"
-                  min="16"
+                  min="12"
                   max="38"
-                  step="2"
+                  step="1"
                   value={settings.barcodeHeight}
                   onChange={e => updateSettings({ barcodeHeight: parseInt(e.target.value) })}
                   style={{ width: '100%', accentColor: '#2563eb', cursor: 'pointer' }}
@@ -694,7 +795,7 @@ export const BarcodeLabelModal: React.FC<BarcodeLabelModalProps> = ({ variant, p
         <div style={{ flex: 1, overflowY: 'auto', padding: '12px', background: '#f8fafc', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border-color)' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
             <span style={{ fontSize: '11px', fontWeight: 800, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
-              Live Sticker Preview ({BASE_CONFIG.printWidth} × {BASE_CONFIG.printHeight})
+              Live Sticker Preview ({activeConfig.printWidth} × {activeConfig.printHeight})
             </span>
             <span style={{ fontSize: '11px', color: '#10b981', fontWeight: 700 }}>
               ✓ WYSIWYG (Preview matches print output)
@@ -714,8 +815,8 @@ export const BarcodeLabelModal: React.FC<BarcodeLabelModalProps> = ({ variant, p
                 className="barcode-sticker"
                 style={{
                   position: 'relative',
-                  width: BASE_CONFIG.cardWidth,
-                  height: BASE_CONFIG.cardHeight,
+                  width: activeConfig.cardWidth,
+                  height: activeConfig.cardHeight,
                   backgroundColor: '#ffffff',
                   border: '1px dashed #cbd5e1',
                   borderRadius: '6px',
@@ -741,37 +842,24 @@ export const BarcodeLabelModal: React.FC<BarcodeLabelModalProps> = ({ variant, p
                   <div style={{ width: '100%' }}>
                     <div style={{
                       fontFamily: "'Outfit', sans-serif",
-                      fontSize: `${BASE_CONFIG.storeFontSize * scale}px`,
+                      fontSize: `${activeConfig.storeFontSize * scale}px`,
                       fontWeight: 900,
                       letterSpacing: '0.4px',
                       color: 'var(--color-primary, #1d4ed8)',
                       textTransform: 'uppercase',
-                      lineHeight: '1.1',
+                      lineHeight: '1.05',
                       width: '100%',
                       textAlign: 'center',
                       wordBreak: 'break-word'
                     }}>
                       {storeName}
                     </div>
-                    <div style={{
-                      fontSize: `${BASE_CONFIG.subFontSize * scale}px`,
-                      fontWeight: 700,
-                      letterSpacing: '0.2px',
-                      color: '#64748b',
-                      textTransform: 'uppercase',
-                      marginTop: '1px',
-                      lineHeight: 1,
-                      width: '100%',
-                      textAlign: 'center'
-                    }}>
-
-                    </div>
                   </div>
 
                   {/* 2. Product Name & Specs */}
                   <div style={{ width: '100%' }}>
                     <div style={{
-                      fontSize: `${BASE_CONFIG.prodFontSize * scale}px`,
+                      fontSize: `${activeConfig.prodFontSize * scale}px`,
                       fontWeight: 800,
                       color: '#1e293b',
                       width: '100%',
@@ -780,22 +868,22 @@ export const BarcodeLabelModal: React.FC<BarcodeLabelModalProps> = ({ variant, p
                       display: '-webkit-box',
                       WebkitLineClamp: 2,
                       WebkitBoxOrient: 'vertical',
-                      lineHeight: 1.15,
+                      lineHeight: 1.08,
                       textAlign: 'center'
                     }}>
                       {productName}
                     </div>
 
-                    {variant.sku && (
+                    {variant.sku && variant.sku.trim().toUpperCase() !== (variant.barcode || '').trim().replace(/[^0-9a-zA-Z]/g, '').toUpperCase() && (
                       <div style={{
-                        fontSize: `${BASE_CONFIG.skuFontSize * scale}px`,
+                        fontSize: `${activeConfig.skuFontSize * scale}px`,
                         fontWeight: 800,
                         color: '#1e293b',
                         marginTop: '1px',
                         textAlign: 'center',
                         width: '100%',
                         letterSpacing: '0.3px',
-                        lineHeight: 1.15
+                        lineHeight: 1.05
                       }}>
                         {variant.sku}
                       </div>
@@ -806,7 +894,7 @@ export const BarcodeLabelModal: React.FC<BarcodeLabelModalProps> = ({ variant, p
 
                   {/* 3. High Quality SVG Barcode */}
                   <div style={{ margin: '0 auto', width: '100%', display: 'flex', justifyContent: 'center', alignItems: 'center', overflow: 'hidden' }}>
-                    <svg ref={el => { barcodeRefs.current[idx] = el; }} style={{ maxWidth: '92%', height: 'auto', margin: '0 auto', display: 'block' }} />
+                    <svg ref={el => { barcodeRefs.current[idx] = el; }} style={{ maxWidth: '94%', height: 'auto', margin: '0 auto', display: 'block' }} />
                   </div>
 
                   {/* 4. Price Tag (Bottom) */}
@@ -814,7 +902,7 @@ export const BarcodeLabelModal: React.FC<BarcodeLabelModalProps> = ({ variant, p
                     <div style={{
                       borderTop: '1px dashed #cbd5e1',
                       width: '100%',
-                      paddingTop: '3px',
+                      paddingTop: '2px',
                       display: 'flex',
                       flexDirection: 'column',
                       alignItems: 'center',
@@ -824,28 +912,28 @@ export const BarcodeLabelModal: React.FC<BarcodeLabelModalProps> = ({ variant, p
                       {hasDiscount ? (
                         <div style={{ width: '100%', display: 'flex', justifyContent: 'center', alignItems: 'center', gap: '4px', flexWrap: 'wrap', textAlign: 'center' }}>
                           <span style={{
-                            fontSize: `${BASE_CONFIG.specFontSize * scale}px`,
+                            fontSize: `${activeConfig.specFontSize * scale}px`,
                             fontWeight: 700,
                             color: '#94a3b8',
                             textDecoration: 'line-through'
                           }}>
-                            ৳${baseEffectivePrice.toFixed(0)}
+                            ৳{baseEffectivePrice.toFixed(0)}
                           </span>
                           <span style={{
-                            fontSize: `${BASE_CONFIG.offerFontSize * scale}px`,
+                            fontSize: `${activeConfig.offerFontSize * scale}px`,
                             fontWeight: 900,
                             color: '#e11d48'
                           }}>
-                            ৳${discountPrice.toFixed(0)}
+                            ৳{discountPrice.toFixed(0)}
                           </span>
                         </div>
                       ) : (
                         <div style={{
-                          fontSize: `${BASE_CONFIG.priceFontSize * scale}px`,
+                          fontSize: `${activeConfig.priceFontSize * scale}px`,
                           fontWeight: 900,
                           color: 'var(--color-primary, #1d4ed8)',
                           letterSpacing: '0.3px',
-                          lineHeight: 1.1,
+                          lineHeight: 1.05,
                           width: '100%',
                           textAlign: 'center'
                         }}>
@@ -855,7 +943,7 @@ export const BarcodeLabelModal: React.FC<BarcodeLabelModalProps> = ({ variant, p
 
                       {hasDiscount && promoBadge && (
                         <div style={{
-                          fontSize: `${BASE_CONFIG.subFontSize * scale}px`,
+                          fontSize: `${activeConfig.subFontSize * scale}px`,
                           fontWeight: 800,
                           backgroundColor: '#ffe4e6',
                           color: '#e11d48',
@@ -880,7 +968,7 @@ export const BarcodeLabelModal: React.FC<BarcodeLabelModalProps> = ({ variant, p
         {/* Modal Footer Controls */}
         <div style={{ display: 'flex', gap: '8px', justifyContent: 'space-between', alignItems: 'center', borderTop: '1px solid #eef2f6', paddingTop: '10px', marginTop: '10px', flexWrap: 'wrap' }}>
           <div style={{ fontSize: '11px', color: '#64748b' }}>
-            🏷️ <strong>35mm × 45mm</strong> Thermal Sticker Label
+            🏷️ <strong>{activeConfig.printWidth} × {activeConfig.printHeight}</strong> Thermal Sticker Label
           </div>
           <div style={{ display: 'flex', gap: '8px' }}>
             <button type="button" className="btn btn-secondary btn-sm" onClick={onClose}>
@@ -910,6 +998,7 @@ export const printVariantsBatchLabels = (
   if (!items || items.length === 0) return;
 
   const settings = getSavedSettings();
+  const activeConfig = LABEL_PRESETS[settings.preset || '38x25'];
   const scale = (settings.fontScale || 100) / 100;
   const hOffset = settings.horizontalOffset || 0;
   const vOffset = settings.verticalOffset || 0;
@@ -935,28 +1024,9 @@ export const printVariantsBatchLabels = (
 
   const stickerItemsHtml = items.flatMap(({ variant, productName, copies = 1 }) => {
     const finalPriceText = `MRP: ৳${Number(variant.selling_price).toFixed(2)}`;
-
-    let svgHtml = '';
     const cleanBc = (variant.barcode || '').trim().replace(/[^0-9a-zA-Z]/g, '');
-    if (cleanBc) {
-      try {
-        const itemSvg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-        JsBarcode(itemSvg, cleanBc, {
-          format: 'CODE128',
-          width: BASE_CONFIG.barcodeWidth,
-          height: settings.barcodeHeight || 24,
-          displayValue: true,
-          fontSize: BASE_CONFIG.barcodeFontSize,
-          font: 'sans-serif',
-          fontOptions: 'bold',
-          margin: 0,
-          textMargin: 2
-        });
-        svgHtml = itemSvg.outerHTML;
-      } catch (e) {
-        console.error('Failed to generate barcode SVG for batch print', e);
-      }
-    }
+    const svgHtml = generateBarcodeSvgHtml(variant.barcode || '', activeConfig, settings.barcodeHeight || 18);
+    const showSkuLine = Boolean(variant.sku && variant.sku.trim().toUpperCase() !== cleanBc.toUpperCase());
 
     const numCopies = Math.max(1, copies);
     return Array.from({ length: numCopies }).map(() => `
@@ -965,14 +1035,13 @@ export const printVariantsBatchLabels = (
 
           <!-- 1. Store Header -->
           <div class="print-header" style="gap: ${Math.max(0.2, settings.elementGap * 0.4)}mm;">
-            <div class="store-title" style="font-size: ${(BASE_CONFIG.storeFontSize * scale).toFixed(1)}px;">${storeName}</div>
-            <div class="store-sub" style="font-size: ${(BASE_CONFIG.subFontSize * scale).toFixed(1)}px;"></div>
+            <div class="store-title" style="font-size: ${(activeConfig.storeFontSize * scale).toFixed(1)}px;">${storeName}</div>
           </div>
 
           <!-- 2. Product Name & Specs -->
           <div class="product-info" style="gap: ${Math.max(0.2, settings.elementGap * 0.4)}mm;">
-            <div class="product-title" style="font-size: ${(BASE_CONFIG.prodFontSize * scale).toFixed(1)}px;">${productName}</div>
-            ${variant.sku ? `<div class="product-sku" style="font-size: ${(BASE_CONFIG.skuFontSize * scale).toFixed(1)}px;">${variant.sku}</div>` : ''}
+            <div class="product-title" style="font-size: ${(activeConfig.prodFontSize * scale).toFixed(1)}px;">${productName}</div>
+            ${showSkuLine ? `<div class="product-sku" style="font-size: ${(activeConfig.skuFontSize * scale).toFixed(1)}px;">${variant.sku}</div>` : ''}
           </div>
 
           <!-- 3. Barcode SVG -->
@@ -982,7 +1051,7 @@ export const printVariantsBatchLabels = (
 
           <!-- 4. Price Tag (Bottom) -->
           <div class="price-box">
-            <div class="price-mrp" style="font-size: ${(BASE_CONFIG.priceFontSize * scale).toFixed(1)}px;">
+            <div class="price-mrp" style="font-size: ${(activeConfig.priceFontSize * scale).toFixed(1)}px;">
               ${finalPriceText}
             </div>
           </div>
@@ -992,181 +1061,7 @@ export const printVariantsBatchLabels = (
   }).join('');
 
   doc.open();
-  doc.write(`
-    <!DOCTYPE html>
-    <html>
-      <head>
-        <title> </title>
-        <style>
-          @page {
-            size: 35mm 45mm;
-            margin: 0mm !important;
-          }
-          * {
-            box-sizing: border-box !important;
-            -webkit-print-color-adjust: exact !important;
-            print-color-adjust: exact !important;
-          }
-          html, body {
-            margin: 0 !important;
-            padding: 0 !important;
-            width: 35mm !important;
-            min-height: 45mm !important;
-            height: auto !important;
-            background: #ffffff !important;
-            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Outfit', 'Plus Jakarta Sans', sans-serif;
-            text-align: center !important;
-            overflow: visible !important;
-          }
-          .print-wrapper {
-            width: 35mm !important;
-            margin: 0 !important;
-            padding: 0 !important;
-            overflow: visible !important;
-          }
-          .print-label {
-            display: block !important;
-            width: 35mm !important;
-            height: 44.5mm !important;
-            max-width: 35mm !important;
-            max-height: 44.5mm !important;
-            margin: 0 auto !important;
-            padding: 1.5mm 1.5mm !important;
-            box-sizing: border-box !important;
-            page-break-after: always !important;
-            break-after: page !important;
-            page-break-inside: avoid !important;
-            break-inside: avoid !important;
-            overflow: hidden !important;
-            background: #ffffff !important;
-          }
-          .print-label:last-child {
-            page-break-after: auto !important;
-            break-after: auto !important;
-          }
-          .print-container {
-            width: 100% !important;
-            height: 100% !important;
-            display: flex !important;
-            flex-direction: column !important;
-            align-items: center !important;
-            box-sizing: border-box !important;
-          }
-          .print-header {
-            width: 100% !important;
-            display: flex !important;
-            flex-direction: column !important;
-            align-items: center !important;
-            justify-content: center !important;
-          }
-          .store-title {
-            font-family: 'Outfit', -apple-system, BlinkMacSystemFont, sans-serif !important;
-            font-weight: 900 !important;
-            letter-spacing: 0.4px !important;
-            color: #000000 !important;
-            text-transform: uppercase !important;
-            line-height: 1.1 !important;
-            margin: 0 !important;
-            text-align: center !important;
-            width: 100% !important;
-            max-width: 32mm !important;
-            word-break: break-word !important;
-          }
-          .store-sub {
-            font-weight: 700 !important;
-            letter-spacing: 0.2px !important;
-            color: #222222 !important;
-            text-transform: uppercase !important;
-            line-height: 1 !important;
-            text-align: center !important;
-            width: 100% !important;
-          }
-          .product-info {
-            width: 100% !important;
-            display: flex !important;
-            flex-direction: column !important;
-            align-items: center !important;
-            justify-content: center !important;
-          }
-          .product-title {
-            font-weight: 800 !important;
-            color: #000000 !important;
-            line-height: 1.15 !important;
-            text-align: center !important;
-            word-break: break-word !important;
-            overflow: hidden !important;
-            display: -webkit-box !important;
-            -webkit-line-clamp: 2 !important;
-            -webkit-box-orient: vertical !important;
-            max-width: 32mm !important;
-          }
-          .product-sku {
-            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Outfit', 'Plus Jakarta Sans', sans-serif !important;
-            font-weight: 800 !important;
-            color: #111111 !important;
-            letter-spacing: 0.3px !important;
-            line-height: 1.1 !important;
-            text-align: center !important;
-            max-width: 32mm !important;
-          }
-          .product-spec {
-            color: #000000 !important;
-            font-weight: 800 !important;
-            line-height: 1.1 !important;
-            text-align: center !important;
-            max-width: 32mm !important;
-          }
-          .barcode-box {
-            width: 100% !important;
-            max-width: 32mm !important;
-            display: flex !important;
-            justify-content: center !important;
-            align-items: center !important;
-            text-align: center !important;
-            overflow: hidden !important;
-          }
-          svg {
-            width: 92% !important;
-            max-width: 31mm !important;
-            height: auto !important;
-            display: block !important;
-            margin: 0 auto !important;
-            text-align: center !important;
-          }
-          svg text {
-            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Outfit', sans-serif !important;
-            font-weight: 800 !important;
-            fill: #000000 !important;
-            letter-spacing: 0.4px !important;
-          }
-          .price-box {
-            width: 100% !important;
-            max-width: 32mm !important;
-            border-top: 1px dashed #000000 !important;
-            padding-top: 0.6mm !important;
-            display: flex !important;
-            flex-direction: column !important;
-            align-items: center !important;
-            justify-content: center !important;
-            text-align: center !important;
-          }
-          .price-mrp {
-            font-weight: 900 !important;
-            color: #000000 !important;
-            letter-spacing: 0.3px !important;
-            line-height: 1.1 !important;
-            text-align: center !important;
-            width: 100% !important;
-          }
-        </style>
-      </head>
-      <body>
-        <div class="print-wrapper">
-          ${stickerItemsHtml}
-        </div>
-      </body>
-    </html>
-  `);
+  doc.write(buildPrintDocumentHtml(stickerItemsHtml, activeConfig));
   doc.close();
 
   setTimeout(() => {
