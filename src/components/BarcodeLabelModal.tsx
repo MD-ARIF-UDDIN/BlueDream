@@ -44,14 +44,14 @@ const LABEL_PRESETS: Record<LabelPresetId, LabelConfig> = {
     cardWidth: '228px',
     cardHeight: '150px',
     contentMaxWidth: '35mm',
-    storeFontSize: 9.5,
-    subFontSize: 6,
-    prodFontSize: 8,
-    skuFontSize: 7,
-    specFontSize: 7.5,
-    priceFontSize: 10.5,
-    offerFontSize: 11.5,
-    barcodeWidth: 1.1,
+    storeFontSize: 8.5,
+    subFontSize: 5.5,
+    prodFontSize: 7.5,
+    skuFontSize: 6.5,
+    specFontSize: 7,
+    priceFontSize: 9.5,
+    offerFontSize: 10.5,
+    barcodeWidth: 1.05,
     barcodeFontSize: 8
   },
   '35x45': {
@@ -94,9 +94,9 @@ const PRESET_DEFAULTS: Record<LabelPresetId, BarcodeTuningSettings> = {
     preset: '38x25',
     verticalOffset: 0,
     horizontalOffset: 0,
-    elementGap: 0.4,
-    barcodeHeight: 18,
-    bottomSafeMargin: 1,
+    elementGap: 0.3,
+    barcodeHeight: 15,
+    bottomSafeMargin: 0.5,
     fontScale: 100,
     layoutMode: 'center',
     useDriverPageSize: true,
@@ -116,7 +116,7 @@ const PRESET_DEFAULTS: Record<LabelPresetId, BarcodeTuningSettings> = {
   }
 };
 
-const STORAGE_KEY = 'pos_barcode_tuning_settings_v2';
+const STORAGE_KEY = 'pos_barcode_tuning_settings_v3';
 const DEFAULT_SETTINGS: BarcodeTuningSettings = PRESET_DEFAULTS['38x25'];
 
 const getSavedSettings = (): BarcodeTuningSettings => {
@@ -167,7 +167,7 @@ const buildPrintDocumentHtml = (
   const pageW = isRotated ? config.heightMm : config.widthMm;
   const pageH = isRotated ? config.widthMm : config.heightMm;
   const labelHeightCss = `${(config.heightMm - 0.5).toFixed(1)}mm`;
-  const padY = config.heightMm <= 28 ? '0.8mm' : '1.5mm';
+  const padY = config.heightMm <= 28 ? '0.5mm' : '1.5mm';
   const padX = '1.5mm';
 
   const pageSizeRule = useDriverPageSize
@@ -323,10 +323,13 @@ const buildPrintDocumentHtml = (
             align-items: center !important;
             text-align: center !important;
             overflow: hidden !important;
+            flex-shrink: 1 !important;
+            min-height: 0 !important;
           }
           svg {
-            width: 94% !important;
-            max-width: ${config.contentMaxWidth} !important;
+            width: auto !important;
+            max-width: 100% !important;
+            max-height: ${config.heightMm <= 28 ? '9.5mm' : '18mm'} !important;
             height: auto !important;
             display: block !important;
             margin: 0 auto !important;
@@ -963,7 +966,7 @@ export const BarcodeLabelModal: React.FC<BarcodeLabelModalProps> = ({ variant, p
 
                   {/* 3. High Quality SVG Barcode */}
                   <div style={{ margin: '0 auto', width: '100%', display: 'flex', justifyContent: 'center', alignItems: 'center', overflow: 'hidden' }}>
-                    <svg ref={el => { barcodeRefs.current[idx] = el; }} style={{ maxWidth: '94%', height: 'auto', margin: '0 auto', display: 'block' }} />
+                    <svg ref={el => { barcodeRefs.current[idx] = el; }} style={{ width: 'auto', maxWidth: '94%', maxHeight: activeConfig.heightMm <= 28 ? '46px' : '85px', height: 'auto', margin: '0 auto', display: 'block' }} />
                   </div>
 
                   {/* 4. Price Tag (Bottom) */}
