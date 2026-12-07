@@ -85,6 +85,8 @@ export interface BarcodeTuningSettings {
   bottomSafeMargin: number; // in mm
   fontScale: number; // e.g. 100 (%)
   layoutMode: 'center' | 'top' | 'space-between';
+  useDriverPageSize?: boolean; // Omit @page size so Chrome doesn't auto-rotate landscape 38x25 labels
+  rotatePrint?: 0 | 90 | 270; // Manual print rotation fallback if printer driver rotates
 }
 
 const PRESET_DEFAULTS: Record<LabelPresetId, BarcodeTuningSettings> = {
@@ -96,7 +98,9 @@ const PRESET_DEFAULTS: Record<LabelPresetId, BarcodeTuningSettings> = {
     barcodeHeight: 18,
     bottomSafeMargin: 1,
     fontScale: 100,
-    layoutMode: 'center'
+    layoutMode: 'center',
+    useDriverPageSize: true,
+    rotatePrint: 0
   },
   '35x45': {
     preset: '35x45',
@@ -106,7 +110,9 @@ const PRESET_DEFAULTS: Record<LabelPresetId, BarcodeTuningSettings> = {
     barcodeHeight: 24,
     bottomSafeMargin: 4,
     fontScale: 100,
-    layoutMode: 'center'
+    layoutMode: 'center',
+    useDriverPageSize: false,
+    rotatePrint: 0
   }
 };
 
@@ -152,11 +158,44 @@ const generateBarcodeSvgHtml = (barcode: string, config: LabelConfig, barcodeHei
 
 const buildPrintDocumentHtml = (
   stickerItemsHtml: string,
-  config: LabelConfig
+  config: LabelConfig,
+  settings?: BarcodeTuningSettings
 ): string => {
+  const useDriverPageSize = settings?.useDriverPageSize ?? (config.widthMm > config.heightMm);
+  const rotateDeg = settings?.rotatePrint || 0;
+  const isRotated = rotateDeg === 90 || rotateDeg === 270;
+  const pageW = isRotated ? config.heightMm : config.widthMm;
+  const pageH = isRotated ? config.widthMm : config.heightMm;
   const labelHeightCss = `${(config.heightMm - 0.5).toFixed(1)}mm`;
   const padY = config.heightMm <= 28 ? '0.8mm' : '1.5mm';
   const padX = '1.5mm';
+
+  const pageSizeRule = useDriverPageSize
+    ? ''
+    : `size: ${pageW}mm ${pageH}mm;`;
+
+  const rotatedLabelCss = isRotated
+    ? `
+      .print-label {
+        position: relative !important;
+        width: ${pageW}mm !important;
+        height: ${(pageH - 0.5).toFixed(1)}mm !important;
+        max-width: ${pageW}mm !important;
+        max-height: ${(pageH - 0.5).toFixed(1)}mm !important;
+      }
+      .print-label > .print-container {
+        position: absolute !important;
+        top: 50% !important;
+        left: 50% !important;
+        width: ${config.widthMm}mm !important;
+        height: ${labelHeightCss} !important;
+        transform-origin: center center !important;
+        margin-left: -${(config.widthMm / 2).toFixed(2)}mm !important;
+        margin-top: -${((config.heightMm - 0.5) / 2).toFixed(2)}mm !important;
+        rotate: ${rotateDeg}deg !important;
+      }
+    `
+    : '';
 
   return `
     <!DOCTYPE html>
@@ -165,7 +204,7 @@ const buildPrintDocumentHtml = (
         <title> </title>
         <style>
           @page {
-            size: ${config.widthMm}mm ${config.heightMm}mm;
+            ${pageSizeRule}
             margin: 0mm !important;
           }
           * {
@@ -176,8 +215,8 @@ const buildPrintDocumentHtml = (
           html, body {
             margin: 0 !important;
             padding: 0 !important;
-            width: ${config.widthMm}mm !important;
-            min-height: ${config.heightMm}mm !important;
+            width: ${pageW}mm !important;
+            min-height: ${pageH}mm !important;
             height: auto !important;
             background: #ffffff !important;
             font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Outfit', 'Plus Jakarta Sans', sans-serif;
@@ -185,7 +224,7 @@ const buildPrintDocumentHtml = (
             overflow: visible !important;
           }
           .print-wrapper {
-            width: ${config.widthMm}mm !important;
+            width: ${pageW}mm !important;
             margin: 0 !important;
             padding: 0 !important;
             overflow: visible !important;
@@ -206,6 +245,7 @@ const buildPrintDocumentHtml = (
             overflow: hidden !important;
             background: #ffffff !important;
           }
+          ${rotatedLabelCss}
           .print-label:last-child {
             page-break-after: auto !important;
             break-after: auto !important;
@@ -467,7 +507,7 @@ export const BarcodeLabelModal: React.FC<BarcodeLabelModalProps> = ({ variant, p
     `).join('');
 
     doc.open();
-    doc.write(buildPrintDocumentHtml(stickerItemsHtml, activeConfig));
+    doc.write(buildPrintDocumentHtml(stickerItemsHtml, activeConfig, settings));
     doc.close();
 
     setTimeout(() => {
@@ -787,6 +827,35 @@ export const BarcodeLabelModal: React.FC<BarcodeLabelModalProps> = ({ variant, p
                   style={{ width: '100%', accentColor: '#2563eb', cursor: 'pointer' }}
                 />
               </div>
+
+              {/* 6. Orientation / Rotation Fix */}
+              <div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '10.5px', fontWeight: 700, color: '#334155', marginBottom: '2px' }}>
+                  <span>Print Rotation:</span>
+                  <span style={{ color: '#2563eb' }}>{settings.rotatePrint || 0}°</span>
+                </div>
+                <div style={{ display: 'flex', gap: '4px', alignItems: 'center' }}>
+                  <select
+                    value={settings.rotatePrint || 0}
+                    onChange={e => updateSettings({ rotatePrint: Number(e.target.value) as 0 | 90 | 270 })}
+                    className="form-control"
+                    style={{ height: '24px', fontSize: '10.5px', padding: '0 4px', flex: 1 }}
+                  >
+                    <option value={0}>0° (Normal)</option>
+                    <option value={90}>90° CW</option>
+                    <option value={270}>270° CCW</option>
+                  </select>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: '3px', fontSize: '10px', fontWeight: 600, color: '#334155', whiteSpace: 'nowrap', cursor: 'pointer' }} title="Use printer driver paper size instead of CSS @page size (prevents Chrome auto-rotation)">
+                    <input
+                      type="checkbox"
+                      checked={settings.useDriverPageSize ?? (activeConfig.widthMm > activeConfig.heightMm)}
+                      onChange={e => updateSettings({ useDriverPageSize: e.target.checked })}
+                      style={{ accentColor: '#2563eb', cursor: 'pointer' }}
+                    />
+                    Driver Size
+                  </label>
+                </div>
+              </div>
             </div>
           </div>
         )}
@@ -1061,7 +1130,7 @@ export const printVariantsBatchLabels = (
   }).join('');
 
   doc.open();
-  doc.write(buildPrintDocumentHtml(stickerItemsHtml, activeConfig));
+  doc.write(buildPrintDocumentHtml(stickerItemsHtml, activeConfig, settings));
   doc.close();
 
   setTimeout(() => {
